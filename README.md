@@ -23,7 +23,7 @@
 | 仪表连接器 | 12110088，24 针 Micro-Pack 100 |
 | 数据针脚 | B2（电路 1036），对应 OBD 诊断座 2 号针 |
 
-![仪表 24 针定义](docs/images/pinout_diagram.png)
+![仪表 24 针定义](docs/images/pinout_diagram_bilingual.png)
 
 ## 抓包硬件
 
@@ -43,7 +43,7 @@ OBD 4/5 ───────┴────── GND
 
 ![抓包接线](docs/images/capture_wiring2.png)
 
-## 工具与过程
+## 工具与过程 / Tools & Process
 
 <table>
 <tr>
