@@ -43,6 +43,23 @@ OBD 4/5 ───────┴────── GND
 
 ![抓包接线](docs/images/capture_wiring2.png)
 
+## 工具与过程
+
+<table>
+<tr>
+<td><img src="docs/images/setup_in_car.jpg" width="300"></td>
+<td><img src="docs/images/wiring_in_car.jpg" width="300"></td>
+<td><img src="docs/images/tools_analyzer.jpg" width="300"></td>
+</tr>
+<tr>
+<td align="center">车里作业：笔记本 + 分析仪</td>
+<td align="center">仪表台下的取电点与分压</td>
+<td align="center">分析仪、OBD 尾线、WAGO</td>
+</tr>
+</table>
+
+详细步骤、工具清单和踩坑记录见 [docs/process.md](docs/process.md)。
+
 ## 实测信号参数
 
 | 项目 | 数值 |
