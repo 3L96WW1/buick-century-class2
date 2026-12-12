@@ -2,6 +2,10 @@
 
 ![供电接线](images/bench_power.png)
 
+## 详细接线（只用 1 个 WAGO）
+
+![详细接线](images/bench_power_detail.png)
+
 ## 你要用到的
 
 - 12V 10A 电源
