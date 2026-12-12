@@ -6,6 +6,10 @@
 
 ![详细接线](images/bench_power_detail.png)
 
+## 正负极与针脚面
+
+![正负极与针脚](images/bench_power_pins.png)
+
 ## 你要用到的
 
 - 12V 10A 电源
