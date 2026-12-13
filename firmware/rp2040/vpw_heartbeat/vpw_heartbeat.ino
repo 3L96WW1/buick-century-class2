@@ -14,6 +14,8 @@
  */
 
 #include <Arduino.h>
+#include <pico/time.h>
+#include <hardware/gpio.h>
 
 static const uint8_t PIN_BUS = 2;
 static const uint32_t SOF_US   = 210;
@@ -59,6 +61,7 @@ static void sendRaw(const uint8_t *data, size_t n, bool withCrc) {
   noInterrupts();
   busHigh(300);            // ensure idle
   busLow(SOF_US);          // SOF
+  busHigh(60);             // SOF 后的被动段，避免和第一位粘连
   for (size_t i = 0; i < n; i++) sendByte(data[i]);
   if (withCrc) sendByte(crcJ1850(data, n));
   busHigh(EOD_US);         // EOD/EOF
