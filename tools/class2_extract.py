@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# ⚠️ 已过时（2026-12-14）：本脚本假设「SOF 后每个 dominant 脉冲 = 1 bit」，
+# 这个假设是错的，解出来的 3 字节片段全部无效。请改用 vpw_class2.py。
 """从 sigrok/PulseView 抓包里提取 Class 2 帧，输出位串和字节。
 用法: python3 class2_extract.py capture.csv [--gap 600]
 """

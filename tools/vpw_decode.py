@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# ⚠️ 已过时（2026-12-14）：本脚本假设「SOF 后每个 dominant 脉冲 = 1 bit」，
+# 这个假设是错的，解出来的 3 字节片段全部无效。请改用 vpw_class2.py。
 """
 vpw_decode.py — 解析 J1850 VPW / GM Class 2 逻辑分析仪抓包
 

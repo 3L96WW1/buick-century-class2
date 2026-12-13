@@ -3,7 +3,7 @@
 > 1999–2000 别克新世纪（Buick Century, W-body, 3.0 LW9）仪表总线的报文逆向记录。
 > Reverse engineering notes for the Class 2 (J1850 VPW) bus behind the instrument cluster.
 
-**状态 / Status:** 进行中（WIP）· 已识别心跳、档位、牵引力、车门状态；完整帧格式与 CRC 尚未破解。
+**状态 / Status:** 进行中（WIP）· **2026-12-14：帧格式与 CRC 已破解** —— 每一段电平承载 1 bit，J1850 CRC-8，6 份抓包 1400+ 帧全部通过校验。已解出节点地址、心跳（SOH）、档位、调光、ABS/刹车等报文；转速 / 车速 / 水温 / 油量的字段仍待定位。
 
 ---
 
@@ -62,58 +62,68 @@ OBD 4/5 ───────┴────── GND
 
 ## 实测信号参数
 
-| 项目 | 数值 |
-|---|---|
-| SOF | 约 210 µs |
-| 位 1 | 低 60 µs + 高 125 µs |
-| 位 0 | 低 120 µs + 高 60 µs |
-| 位周期 | 约 190 µs |
-| 帧间隔 | 约 50 ms |
-| 心跳周期 | 0.5 s |
+| 项目 | 数值 | 说明 |
+|---|---|---|
+| 总线空闲 | 7 V（recessive） | 模块内部偏置约 1.8 kΩ |
+| SOF | 200 µs dominant | |
+| 短段 | 64 µs | 边沿慢时实测 58–72 µs |
+| 长段 | 128 µs | 实测 120–137 µs |
+| EOD | 200 µs recessive | |
+| 速率 | **10.4 kbps** | 一个 dominant+recessive 对 = 2 bit |
+| 心跳周期 | 2 s（每节点） | 台架实测 750 ms 轮询 |
 
 ![波形](docs/images/wave_zoom.png)
 
-## 已识别报文
+## 帧格式（2026-12-14 破解）
 
-### 心跳
+SOF 之后电平**每段交替，每段 1 bit**：
 
-| 帧 | 周期 | 说明 |
+| 段 | 短（64 µs） | 长（128 µs） |
 |---|---|---|
-| `5B 9E FD` | 0.5 s | 恒定，可作保活帧 |
+| recessive（7 V） | `0` | `1` |
+| dominant（0 V） | `1` | `0` |
 
-### 档位（单向 P→1 实测）
+`bit = long ^ dominant`，字节 MSB-first。帧 = `优先级 | 目标 | 源 | 数据… | CRC`，
+CRC 为 SAE J1850 CRC-8（poly 0x1D、init 0xFF、末位取反）。
 
-| 档位 | 报文签名 |
-|---|---|
-| P | 仅心跳（`40 BB 49` 在换档瞬间出现） |
-| R | `9D FF BC` |
-| N | `90 FC F2`、`50 BC FC`、`90 FC E5`、`50 BC EB`、`58 FE F5` |
-| D | `90 FC E7`、`50 BC E9`、`58 FE 72` |
-| 3 | `90 FC DE`、`50 BC D0`、`58 FE FD` |
-| 2 | `90 FC DC`、`50 BC D2`、`58 FE D9` |
-| 1 | `90 FC E3`、`50 BC ED`、`58 FE F3` |
+完整协议、节点地址表、全部报文见 **[docs/frames.md](docs/frames.md)**。
 
-### 牵引力（TRAC OFF）
+## 已识别报文（节选）
 
-| 状态 | 帧 | 差异 |
+### 节点心跳（SOH，每 2 s）
+
+| 完整帧 | 源 | 节点 |
 |---|---|---|
-| 正常 | `40 9B 4F` / `00 BB 4F` | 第二字节 bit3 = 1 |
-| TRAC OFF | `40 93 4F` / `00 B3 4F` | 第二字节 bit3 = 0 |
+| `E8 FF 10 03 B3` | 0x10 | PCM |
+| `E8 FF 28 03 28` | 0x28 | EBCM（ABS/牵引力） |
+| `E8 FF 40 03 ED` | 0x40 | BCM |
+| `E8 FF 58 03 03` | 0x58 | HVAC |
+| `E8 FF 60 03 98` | 0x60 | 仪表 |
 
-### 车门
+另有 EBCM 每 500 ms 的 `88 25 28 07 00 18`。
 
-| 事件 | 帧 |
+### 档位（实测 P→1）
+
+| 档位 | PCM 报文 |
 |---|---|
-| 开/关门 | `40 F3 3F` / `00 B3 3F`（事件型，只发一次） |
+| P | `68 EA 10 0A 00 B3` |
+| R | `68 EA 10 0A 02 89` |
+| N | `68 EA 10 0A 03 94` |
+| D | `68 EA 10 0A 09 46` |
+| 3 | `68 EA 10 0A 08 5B` |
+| 2 | `68 EA 10 0A 07 E0` |
+| 1 | `68 EA 10 0A 06 FD` |
 
-### 上电/配置
+### 调光
 
 | 帧 | 说明 |
 |---|---|
-| `03 03 04` | 钥匙 ON 时出现 |
-| `58 BF F2 27` | 插回仪表瞬间出现一次，疑似市场配置帧 |
+| `A8 DF 60 91 xx` | 仪表广播背光亮度，`xx` = 0x2E（暗）…0xE4（亮） |
 
-> 拆掉仪表时空调显示华氏度，插回变摄氏度——仪表上电会广播市场配置。
+### 上电/配置
+
+仪表上电会广播自己的 SOH 并轮询其它节点；拆掉仪表时空调显示华氏度、插回变摄氏度，
+说明仪表在总线上参与了「市场配置」的传递（具体报文待定位，旧记录的 `58 BF F2 27` 已作废）。
 
 ## 不走总线的信号
 
@@ -128,34 +138,45 @@ OBD 4/5 ───────┴────── GND
 ## 复现
 
 ```bash
-# 抓 10 秒（2MHz，D0）
-sigrok-cli -d fx2lafw --config samplerate=2000000 --channels D0 \
-           --time 10000 -o capture.sr
+CLI=~/cluster-lab/downloads/sigrok-cli-linux/run.sh
 
-# 转 CSV
-sigrok-cli -i capture.sr -O csv -o capture.csv
+# 抓 10 秒（2 MHz，D0）
+$CLI -d fx2lafw --config samplerate=2000000 --channels D0 --time 10000 -o capture.sr
+$CLI -i capture.sr -O csv -o capture.csv
 
-# 解帧
-python3 tools/class2_extract.py capture.csv
+# 解帧（自动判极性 + CRC 校验 + 统计）
+python3 tools/vpw_class2.py capture.csv
+python3 tools/vpw_class2.py capture.csv --stats
+python3 tools/vpw_class2.py capture.csv --csv frames.csv
+
+# 编码一帧看看（固件发送用的段表）
+python3 tools/class2_encode.py E8 FF 10 03
+python3 tools/class2_encode.py --selftest
+
+# 批量解码整个 captures/ 目录 → analysis/
+python3 tools/build_catalog.py ~/cluster-lab/captures ~/cluster-lab/analysis
+python3 tools/report.py ~/cluster-lab/analysis docs/messages.md
 ```
 
 ## 目录结构
 
 ```
-docs/      针脚、接线、结论
-tools/     解码与提取脚本
-captures/  样例抓包
-firmware/  预留（驱动固件在另一个仓库）
+docs/       针脚、接线、协议与结论（frames.md = 协议 + 报文目录）
+tools/      解码 / 编码 / 批量分析脚本
+captures/   样例抓包
+firmware/   RP2040 发送固件（firmware/rp2040/vpw_heartbeat）
 ```
 
 ## 未解决 / Roadmap
 
-- [ ] 完整帧格式与 CRC（目前只解出 3 字节片段，标准 J1850 CRC 不匹配）
+- [x] 完整帧格式与 CRC（2026-12-14 破解：每段 1 bit + J1850 CRC-8）
+- [x] 节点地址表（0x10 PCM / 0x28 EBCM / 0x40 BCM / 0x58 HVAC / 0x60 仪表）
+- [x] 档位、调光、心跳报文
 - [ ] 转速、车速、水温、油量的字节
-- [ ] 锁车/解锁、灯光、安全带等状态位
+- [ ] 锁车/解锁、安全带、门未关等状态位
 - [ ] 总线休眠/唤醒行为
-- [ ] RP2040 / ESP32 的 VPW 收发固件
-- [ ] 仪表驱动仓库
+- [ ] RP2040 发送固件上车验证（编码已按实测重写）
+- [ ] 仪表驱动 / 整车仿真器
 
 ## 贡献
 

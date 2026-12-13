@@ -1,75 +1,60 @@
 # 项目交接文档 · 别克世纪 Class 2 仪表台架
 
-> 给“下一个会话”看的：读完这份就能接上，不用翻聊天记录。
+> 给「下一个会话」看的：读完这份就能接上，不用翻聊天记录。
+> 最后更新：2026-12-14（协议破解当晚）
 
 ## 1. 项目目标
 
 - 1999–2000 别克世纪（W-body，LW9 3.0），仪表已拆下做台架。
-- 目标：用 RP2040（Pico）在台架上“冒充整车”，驱动仪表显示。
-- 仓库：https://github.com/3L96WW1/buick-century-class2
+- 目标：用 RP2040（Pico）在台架上「冒充整车」，驱动仪表显示。
 
-## 2. 目录
+## 2. 协议（2026-12-14 破解）
 
-```
-~/cluster-lab/                 （软链接到下面）
-~/Documents/deepseek-harness/server/buick-century/lab/
-├── captures/   抓包（.sr/.csv，3.3G）
-├── docs/       手册、图表、说明
-├── tools/      解码脚本 + sigrok
-├── repo/       GitHub 仓库
-└── backup/     Pico 原键盘固件
-```
+**权威文档是 [frames.md](frames.md)**，这里只列要点：
 
-## 3. 已确认的硬件事实
+- 物理层：空闲 recessive（7 V）；SOF = dominant 200 µs；短段 64 µs、长段 128 µs；
+  EOD = recessive 200 µs；速率 10.4 kbps。
+- **每一段电平 = 1 bit**：
+  - recessive：短 = 0，长 = 1
+  - dominant ：短 = 1，长 = 0
+  - `bit = long ^ dominant`，字节 MSB-first
+- 帧：`优先级 | 目标 | 源 | 数据… | CRC`，CRC = J1850 CRC-8（poly 0x1D、init 0xFF、末位取反）。
+- 节点：`0x10` PCM、`0x28` EBCM、`0x40` BCM、`0x58` HVAC、`0x60` 仪表、`0x99` 未知；
+  `0xEA`/`0xEB` 为功能地址（车身组 / 仪表组）。
+- 每节点 2 s 一次 `E8 FF <源> 03` 心跳；EBCM 另有 500 ms 的 `88 25 28 07 00 18`。
+- 档位 `68 EA 10 0A xx`（P=00 R=02 N=03 D=09 3=08 2=07 1=06）；调光 `A8 DF 60 91 xx`。
+- 验证：6 份抓包 1400+ 帧，CRC 通过率 100%。
 
-- 仪表连接器 12110088，24 针；
-- B2 = Class 2（唯一数据线，灰线）；
-- A2 常电、A8/B12 点火、A1/A12 地；
-- A5 驻车灯（12V 使能背光）、A7 调光 PWM（12V 100% 最亮）；
-- B5 = SES（离散，疑似低有效）；
-- 总线空闲约 **7V**，内部偏置约 **1.8k**；
-- 用 2.2k/1k 分压会把总线拉到 4.5V（负载太重），**改用 10k/10k**。
+## 3. 工具
 
-## 4. 软件现状
+| 文件 | 用途 |
+|---|---|
+| `tools/vpw_class2.py` | CSV → 帧（自动判极性、CRC、统计、导出） |
+| `tools/class2_encode.py` | 帧 → 电平段（固件参考实现，`--selftest`） |
+| `tools/build_catalog.py` | 批量解码 `captures/*.csv` → `analysis/*.frames.csv` |
+| `tools/report.py` | 生成 [messages.md](messages.md) |
+| `firmware/rp2040/vpw_heartbeat/` | Pico 发送固件（已按新编码重写，编译通过） |
 
-- Pico 已刷 **Arduino-Pico** 固件（不是 CircuitPython）；
-- 固件位置：`repo/firmware/rp2040/vpw_heartbeat/vpw_heartbeat.ino`；
-- 串口命令：
-  - `HB ON` / `HB OFF`
-  - `RAW 5B 9E FD`
-  - `CRC 5B 9E`
-  - `PIN 0` / `PIN 1`（直接控制三极管）
-  - `POL 0` / `POL 1`（非反相 / 反相）
-  - `MEAS`（读 A0/A1/A2）
-  - `STATUS`
-- GP2 波形已验证正确：SOF 210µs，位 1=60/125，位 0=120/60。
+## 4. 当前卡点（2026-12-14 00:40 实测）
 
-## 5. 当前卡点
+1. **Pico 串口无响应**：`/dev/ttyACM0` 在（2e8a:000a），`STATUS` 无回显，
+   `arduino-cli upload` 报 “No drive to deploy”。
+   → 需要**手动按住 BOOTSEL 插 USB**（或按 RESET）再烧录。
+2. **总线当前 0 V**（分析仪只有 1–2 µs 噪声尖峰）——仪表可能没上电，或偏置/分压没接。
+   正常应有 7 V；没有万用表时可用 Pico 的 `MEAS` 当电压表。
+3. 面包板/三极管接触不可靠（旧问题）——建议焊到洞洞板。
 
-1. **三极管/面包板接触不可靠**：ADC 读数不随 PIN 变化，总线常被拉低；
-2. **没有能测电压的万用表**（现有表只能测电阻/通断）；
-3. **帧格式/CRC 未解**：目前只有 3 字节 `5B 9E FD`，TRAC 等帧不被接受。
+## 5. 下一步
 
-## 6. 关键结论（避免重复踩坑）
+1. 复位 Pico → 烧新固件；
+2. `MEAS` / `PIN 1` / `PIN 0` 验证三极管链路；
+3. `HB ON` → 抓包 → `python3 tools/vpw_class2.py xxx.csv` 应解出 `E8 FF 10 03 B3`；
+4. 仪表上电，逐个加入 EBCM / BCM 心跳，看故障灯；
+5. 发 `68 EA 10 0A 09 46` 看档位；
+6. 转速/车速/水温/油量仍需「车在跑」的数据或逐字节试探（注意车速会让里程累加）。
 
-- “故障灯全灭”不是成功标志：SES 是离散，ABS/气囊/油量缺模块本来就会亮；
-- 自检后灯灭是正常灯泡检查；
-- 直连 GP2 到 B2 会打坏 Pico/仪表，必须三极管开漏；
-- WAGO 夹电阻细腿不可靠，要焊线或拧线。
+## 6. 数据位置
 
-## 7. 下一步（建议顺序）
-
-1. 买万用表（带 V⎓）和 LCR-T4 元件测试仪；
-2. 把三极管 + 10k/10k 分压焊在洞洞板上，只留 GP2/GND/B2/D0 四个端子；
-3. 先验分压：B2 7V → D0 3.5V；
-4. 再验三极管：GP2 高 → B2 0V；
-5. 发 `HB ON`，分析仪抓 B2，确认 `5B 9E FD` 上总线；
-6. 最后再解完整帧/CRC。
-
-## 8. 关键文件
-
-- `docs/frames.md`：已观测报文总表
-- `docs/findings.md`：结论与踩坑
-- `docs/bench-power.md`：供电接线
-- `docs/capture-plan.md`：待抓清单
-- `captures/`：台架/车上抓包
+- 抓包：`~/cluster-lab/captures/`（3.3 G）
+- 逐帧结果：`~/cluster-lab/analysis/*.frames.csv`
+- 台架/车上原始记录：本文档 + [findings.md](findings.md)
