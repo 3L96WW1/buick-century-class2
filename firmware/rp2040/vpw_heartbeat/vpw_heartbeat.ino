@@ -27,9 +27,12 @@ static const uint32_t EOD_US   = 300;
 
 static bool hbEnabled = false;
 static uint32_t lastHb = 0;
+static const uint8_t LED_PIN = LED_BUILTIN;
 
-static inline void busLow(uint32_t us)  { gpio_put(PIN_BUS, 0); busy_wait_us_32(us); }
-static inline void busHigh(uint32_t us) { gpio_put(PIN_BUS, 1); busy_wait_us_32(us); }
+// pol=true: NPN 反相（GPIO 高 -> 总线低）；pol=false: 直连/非反相
+static bool polInvert = true;
+static inline void busLow(uint32_t us)  { gpio_put(PIN_BUS, polInvert ? 1 : 0); busy_wait_us_32(us); }
+static inline void busHigh(uint32_t us) { gpio_put(PIN_BUS, polInvert ? 0 : 1); busy_wait_us_32(us); }
 
 static uint8_t crcJ1850(const uint8_t *data, size_t n) {
   uint8_t reg = 0xFF;
@@ -99,7 +102,8 @@ static size_t parseHex(const String &s, uint8_t *out, size_t maxLen) {
 
 void setup() {
   pinMode(PIN_BUS, OUTPUT);
-  gpio_put(PIN_BUS, 1);     // idle high
+  pinMode(LED_PIN, OUTPUT);
+  gpio_put(PIN_BUS, 0);     // 三极管关断，总线空闲为高
   Serial.begin(115200);
   Serial.println("VPW skeleton ready. HB ON | RAW 5B 9E FD | CRC 5B 9E | STATUS");
 }
@@ -114,6 +118,11 @@ void loop() {
     if (up == "HB ON")       { hbEnabled = true;  Serial.println("heartbeat ON"); }
     else if (up == "HB OFF") { hbEnabled = false; Serial.println("heartbeat OFF"); }
     else if (up == "STATUS") { Serial.printf("hb=%d pin=%u\n", hbEnabled, PIN_BUS); }
+    else if (up == "PIN 1") { hbEnabled = false; gpio_put(PIN_BUS, 1); Serial.println("PIN high (ON)"); }
+    else if (up == "PIN 0") { hbEnabled = false; gpio_put(PIN_BUS, 0); Serial.println("PIN low (OFF)"); }
+    else if (up == "MEAS") { int a0=analogRead(A0), a1=analogRead(A1), a2=analogRead(A2); Serial.printf("A0=%d A1=%d A2=%d\n", a0, a1, a2); }
+    else if (up == "POL 1") { polInvert = true;  Serial.println("pol=invert"); }
+    else if (up == "POL 0") { polInvert = false; Serial.println("pol=direct"); }
     else if (up.startsWith("RAW ")) {
       uint8_t buf[32];
       size_t n = parseHex(line.substring(4), buf, sizeof(buf));
@@ -126,8 +135,17 @@ void loop() {
     }
   }
 
+  // LED: HB ON = 快闪；HB OFF = 慢闪；发送时短亮
+  if (hbEnabled) {
+    digitalWrite(LED_PIN, ((millis() / 200) & 1) ? HIGH : LOW);
+  } else {
+    digitalWrite(LED_PIN, ((millis() / 1000) & 1) ? HIGH : LOW);
+  }
+
   if (hbEnabled && (millis() - lastHb >= 500)) {
     lastHb = millis();
+    digitalWrite(LED_PIN, HIGH);
     sendHeartbeat();
+    digitalWrite(LED_PIN, LOW);
   }
 }
